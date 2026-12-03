@@ -1,0 +1,786 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kiểm Tra Sai Số Nhiên Liệu & Cảnh Báo OSR</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Font Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    /* Ẩn mũi tên tăng/giảm mặc định trên input số để nhập nhanh trên điện thoại */
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type="number"] {
+      -moz-appearance: textfield;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-900 font-sans antialiased min-h-screen flex flex-col">
+
+  <!-- Vùng hiển thị thông báo Toast (thay thế alert) -->
+  <div id="toastContainer" class="fixed top-4 right-4 left-4 sm:left-auto z-50 flex flex-col gap-2 max-w-sm sm:w-full pointer-events-none"></div>
+
+  <!-- Modal xác nhận xóa toàn bộ lịch sử (thay thế confirm) -->
+  <div id="clearHistoryModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6 border border-slate-200">
+      <h3 class="text-lg font-extrabold text-slate-900">Xóa toàn bộ lịch sử?</h3>
+      <p class="text-sm text-slate-600 mt-2 leading-relaxed">
+        Tất cả bản ghi kiểm tra sai số đã lưu trên thiết bị này sẽ bị xóa vĩnh viễn.
+      </p>
+      <div class="mt-6 flex items-center justify-end gap-3">
+        <button id="cancelClearBtn" type="button" class="px-4 py-2.5 rounded-xl text-sm font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
+          Hủy
+        </button>
+        <button id="confirmClearBtn" type="button" class="px-4 py-2.5 rounded-xl text-sm font-semibold bg-rose-600 hover:bg-rose-700 text-white shadow-xs transition">
+          Xóa tất cả
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Thanh tiêu đề ứng dụng -->
+  <header class="bg-gradient-to-r from-sky-950 via-sky-900 to-cyan-900 text-white shadow-md">
+    <div class="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between gap-3">
+      <div>
+        <h1 class="text-lg sm:text-xl font-extrabold tracking-tight">KIỂM TRA SAI SỐ & CẢNH BÁO OSR</h1>
+        <p class="text-xs sm:text-sm text-sky-200/90">Đối chiếu dung sai tra nạp nhiên liệu hàng không</p>
+      </div>
+      <button id="resetFormBtn" type="button" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white/15 hover:bg-white/25 text-white border border-white/20 transition shrink-0">
+        Nhập lại
+      </button>
+    </div>
+  </header>
+
+  <!-- Nội dung chính -->
+  <main class="flex-1 max-w-4xl w-full mx-auto px-4 py-5 sm:py-6 space-y-5">
+
+    <!-- Khối 1: Nhập số liệu tra nạp -->
+    <section class="bg-white rounded-2xl shadow-xs border border-slate-200 p-4 sm:p-6 space-y-5">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <!-- Số lượng bơm vào / trên phiếu nhiên liệu -->
+        <div class="space-y-1.5">
+          <label for="plannedInput" class="block text-sm font-bold text-slate-800">
+            Số lượng bơm vào / Phiếu (kg) <span class="text-rose-600">*</span>
+          </label>
+          <div class="relative">
+            <input
+              id="plannedInput"
+              type="number"
+              inputmode="decimal"
+              min="0"
+              step="any"
+              placeholder="VD: 5000"
+              class="w-full font-mono text-2xl font-extrabold text-slate-900 bg-slate-50 border-2 border-slate-300 rounded-xl px-4 py-3.5 pr-12 focus:outline-none focus:bg-white focus:border-sky-600 focus:ring-4 focus:ring-sky-500/15 transition"
+            />
+            <span class="absolute right-4 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400">kg</span>
+          </div>
+          <p class="text-xs text-slate-500">Dùng làm mốc tính lệch % và khung dung sai</p>
+        </div>
+
+        <!-- Số lượng bơm thực tế -->
+        <div class="space-y-1.5">
+          <label for="actualInput" class="block text-sm font-bold text-slate-800">
+            Số lượng bơm thực tế (kg) <span class="text-rose-600">*</span>
+          </label>
+          <div class="relative">
+            <input
+              id="actualInput"
+              type="number"
+              inputmode="decimal"
+              min="0"
+              step="any"
+              placeholder="VD: 5110"
+              class="w-full font-mono text-2xl font-extrabold text-slate-900 bg-slate-50 border-2 border-slate-300 rounded-xl px-4 py-3.5 pr-12 focus:outline-none focus:bg-white focus:border-sky-600 focus:ring-4 focus:ring-sky-500/15 transition"
+            />
+            <span class="absolute right-4 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400">kg</span>
+          </div>
+          <p class="text-xs text-slate-500">Số liệu thực tế ghi nhận khi tra nạp</p>
+        </div>
+      </div>
+
+      <!-- Ghi chú tùy chọn & nút lưu -->
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pt-1">
+        <div class="flex-1">
+          <label for="noteInput" class="block text-xs font-bold text-slate-700 mb-1">
+            Ghi chú (tùy chọn)
+          </label>
+          <input
+            id="noteInput"
+            type="text"
+            placeholder="VD: Xe tra nạp số 02, ca sáng..."
+            class="w-full text-sm text-slate-800 bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 focus:outline-none focus:bg-white focus:border-sky-600 transition"
+          />
+        </div>
+
+        <button
+          id="saveRecordBtn"
+          type="button"
+          disabled
+          class="px-5 py-3 rounded-xl text-sm font-extrabold bg-sky-700 hover:bg-sky-800 disabled:bg-slate-200 disabled:text-slate-400 text-white shadow-xs disabled:shadow-none transition cursor-pointer disabled:cursor-not-allowed shrink-0"
+        >
+          Lưu vào lịch sử
+        </button>
+      </div>
+    </section>
+
+    <!-- Khối 2: Kết quả tính toán & Cảnh báo OSR -->
+    <section class="bg-white rounded-2xl shadow-xs border border-slate-200 p-4 sm:p-6 space-y-4">
+      <div id="statusBanner" class="rounded-2xl p-4 sm:p-5 border-2 border-dashed border-slate-300 bg-slate-50 transition-all">
+        <div id="statusTitle" class="text-base sm:text-lg font-extrabold text-slate-700">
+          CHỜ NHẬP DỮ LIỆU
+        </div>
+        <p id="statusDesc" class="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
+          Nhập số lượng bơm vào và số lượng bơm thực tế để hệ thống tính lệch % và kiểm tra điều kiện lập OSR.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        <!-- Lệch phần trăm -->
+        <div class="rounded-xl bg-slate-50 border border-slate-200 p-4">
+          <div class="text-xs font-bold uppercase tracking-wider text-slate-500">Lệch phần trăm</div>
+          <div id="diffPctDisplay" class="font-mono text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1">--</div>
+          <div class="text-[11px] text-slate-500 mt-1">(Thực tế − Bơm vào) ÷ Bơm vào</div>
+        </div>
+
+        <!-- Lệch khối lượng -->
+        <div class="rounded-xl bg-slate-50 border border-slate-200 p-4">
+          <div class="text-xs font-bold uppercase tracking-wider text-slate-500">Lệch khối lượng</div>
+          <div id="diffKgDisplay" class="font-mono text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1">--</div>
+          <div class="text-[11px] text-slate-500 mt-1">Thực tế − Bơm vào (kg)</div>
+        </div>
+
+        <!-- Ngưỡng cho phép của khung -->
+        <div class="rounded-xl bg-sky-50/80 border border-sky-200 p-4">
+          <div class="text-xs font-bold uppercase tracking-wider text-sky-800">Ngưỡng cho phép</div>
+          <div id="toleranceLimitDisplay" class="font-mono text-base sm:text-lg font-extrabold text-sky-950 mt-1.5">--</div>
+          <div id="toleranceTierDisplay" class="text-[11px] text-sky-800 mt-1">Chưa xác định khung</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Khối 3: Bảng ngưỡng dung sai (Tolerance Table) -->
+    <section class="bg-white rounded-2xl shadow-xs border border-slate-200 p-4 sm:p-6 space-y-3.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-sm sm:text-base font-extrabold text-slate-800 uppercase tracking-wide">
+          Bảng ngưỡng dung sai (Tolerance Table)
+        </h2>
+        <span class="text-xs font-semibold text-sky-800 bg-sky-50 border border-sky-200 px-2.5 py-0.5 rounded-full">
+          Tự động làm nổi bật khung đang áp dụng
+        </span>
+      </div>
+
+      <div class="overflow-x-auto rounded-xl border border-slate-200">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="bg-slate-800 text-white text-xs uppercase tracking-wider">
+              <th class="py-3 px-3.5 font-bold">Lượng bơm vào (kg)</th>
+              <th class="py-3 px-3.5 font-bold text-center">Tỷ lệ lệch tối đa (%)</th>
+              <th class="py-3 px-3.5 font-bold text-right">Khối lượng lệch tối đa (kg)</th>
+            </tr>
+          </thead>
+          <tbody id="toleranceTableBody" class="divide-y divide-slate-200 text-xs sm:text-sm">
+            <tr data-tier="0" class="transition-colors">
+              <td class="py-3 px-3.5 font-mono font-bold text-slate-800">0 – 5,000</td>
+              <td class="py-3 px-3.5 font-mono font-bold text-center text-slate-800">2%</td>
+              <td class="py-3 px-3.5 font-mono font-bold text-right text-slate-800">≤ 100</td>
+            </tr>
+            <tr data-tier="1" class="transition-colors">
+              <td class="py-3 px-3.5 font-mono font-bold text-slate-800">5,000 – 10,000</td>
+              <td class="py-3 px-3.5 font-mono font-bold text-center text-slate-800">1.5%</td>
+              <td class="py-3 px-3.5 font-mono font-bold text-right text-slate-800">≤ 150</td>
+            </tr>
+            <tr data-tier="2" class="transition-colors">
+              <td class="py-3 px-3.5 font-mono font-bold text-slate-800">10,000 – 20,000</td>
+              <td class="py-3 px-3.5 font-mono font-bold text-center text-slate-800">1%</td>
+              <td class="py-3 px-3.5 font-mono font-bold text-right text-slate-800">≤ 170</td>
+            </tr>
+            <tr data-tier="3" class="transition-colors">
+              <td class="py-3 px-3.5 font-mono font-bold text-slate-800">≥ 20,000</td>
+              <td class="py-3 px-3.5 font-mono font-semibold text-center text-slate-400">N/A</td>
+              <td class="py-3 px-3.5 font-mono font-bold text-right text-slate-800">≤ 200</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p class="text-xs text-slate-500 leading-relaxed">
+        Nếu chênh lệch vượt quá ngưỡng cho phép của khung tương ứng (vượt % hoặc vượt kg), hệ thống báo <strong>CẦN LẬP OSR</strong>. Khung <code class="font-mono font-semibold text-slate-700">≥ 20,000 kg</code> không áp dụng mốc % (<code class="font-mono">N/A</code>), chỉ xét điều kiện lệch khối lượng <code class="font-mono">≤ 200 kg</code>.
+      </p>
+    </section>
+
+    <!-- Khối 4: Lịch sử lưu trữ trên LocalStorage & Xuất CSV -->
+    <section class="bg-white rounded-2xl shadow-xs border border-slate-200 p-4 sm:p-6 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <div class="flex items-center gap-2">
+          <h2 class="text-sm sm:text-base font-extrabold text-slate-800 uppercase tracking-wide">
+            Lịch sử kiểm tra
+          </h2>
+          <span id="historyCountBadge" class="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-slate-100 text-slate-700">0</span>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button
+            id="exportCsvBtn"
+            type="button"
+            class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition cursor-pointer"
+          >
+            Xuất CSV
+          </button>
+          <button
+            id="openClearModalBtn"
+            type="button"
+            class="px-3.5 py-1.5 rounded-xl text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition cursor-pointer"
+          >
+            Xóa hết
+          </button>
+        </div>
+      </div>
+
+      <div id="historyContainer" class="space-y-2.5">
+        <!-- Nội dung lịch sử được render bằng JavaScript -->
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // Khóa lưu trữ lịch sử trên trình duyệt
+      const STORAGE_KEY = 'aviation_fuel_osr_records_v1';
+
+      // Tham chiếu các phần tử DOM
+      const plannedInput = document.getElementById('plannedInput');
+      const actualInput = document.getElementById('actualInput');
+      const noteInput = document.getElementById('noteInput');
+      const resetFormBtn = document.getElementById('resetFormBtn');
+      const saveRecordBtn = document.getElementById('saveRecordBtn');
+
+      const statusBanner = document.getElementById('statusBanner');
+      const statusTitle = document.getElementById('statusTitle');
+      const statusDesc = document.getElementById('statusDesc');
+
+      const diffPctDisplay = document.getElementById('diffPctDisplay');
+      const diffKgDisplay = document.getElementById('diffKgDisplay');
+      const toleranceLimitDisplay = document.getElementById('toleranceLimitDisplay');
+      const toleranceTierDisplay = document.getElementById('toleranceTierDisplay');
+
+      const toleranceRows = document.querySelectorAll('#toleranceTableBody tr[data-tier]');
+      const historyContainer = document.getElementById('historyContainer');
+      const historyCountBadge = document.getElementById('historyCountBadge');
+      const exportCsvBtn = document.getElementById('exportCsvBtn');
+
+      const openClearModalBtn = document.getElementById('openClearModalBtn');
+      const clearHistoryModal = document.getElementById('clearHistoryModal');
+      const cancelClearBtn = document.getElementById('cancelClearBtn');
+      const confirmClearBtn = document.getElementById('confirmClearBtn');
+      const toastContainer = document.getElementById('toastContainer');
+
+      // Lưu kết quả tính toán hiện tại để ghi vào lịch sử
+      let currentResult = null;
+
+      /**
+       * Hiển thị thông báo ngắn gọn thay thế alert()
+       * @param {string} text
+       * @param {'info'|'success'|'error'} type
+       */
+      function notify(text, type = 'info') {
+        try {
+          const el = document.createElement('div');
+          const styleMap = {
+            info: 'bg-slate-900 text-white border-slate-700',
+            success: 'bg-emerald-700 text-white border-emerald-600',
+            error: 'bg-rose-700 text-white border-rose-600',
+          };
+          el.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-lg text-xs sm:text-sm font-semibold transition-opacity duration-200 ${styleMap[type] || styleMap.info}`;
+          el.textContent = text;
+          toastContainer.appendChild(el);
+
+          setTimeout(() => {
+            el.classList.add('opacity-0');
+            setTimeout(() => el.remove(), 220);
+          }, 2400);
+        } catch (err) {
+          // Không làm gián đoạn luồng chính nếu toast gặp lỗi
+        }
+      }
+
+      /**
+       * Định dạng số có dấu phẩy ngăn cách hàng nghìn
+       * @param {number} value
+       * @param {number} decimals
+       * @returns {string}
+       */
+      function formatNum(value, decimals = 0) {
+        if (!Number.isFinite(value)) return '--';
+        return value.toLocaleString('en-US', {
+          minimumFractionDigits: decimals,
+          maximumFractionDigits: decimals,
+        });
+      }
+
+      /**
+       * Định dạng số kèm dấu +/- cho giá trị chênh lệch
+       * @param {number} value
+       * @param {number} decimals
+       * @returns {string}
+       */
+      function formatSigned(value, decimals = 0) {
+        if (!Number.isFinite(value)) return '--';
+        if (Math.abs(value) < 1e-9) {
+          return decimals > 0 ? (0).toFixed(decimals) : '0';
+        }
+        const prefix = value > 0 ? '+' : '-';
+        return `${prefix}${formatNum(Math.abs(value), decimals)}`;
+      }
+
+      /**
+       * Tra cứu khung dung sai theo số lượng bơm vào (kg)
+       * - 0 – 5,000 kg: tối đa 2% | tối đa 100 kg
+       * - 5,000 – 10,000 kg: tối đa 1.5% | tối đa 150 kg
+       * - 10,000 – 20,000 kg: tối đa 1% | tối đa 170 kg
+       * - >= 20,000 kg: N/A (%) | tối đa 200 kg
+       * @param {number} plannedKg
+       */
+      function resolveTolerance(plannedKg) {
+        if (plannedKg < 5000) {
+          return {
+            tier: 0,
+            rangeLabel: '0 – 5,000 kg',
+            maxPct: 2,
+            maxKg: 100,
+            limitSummary: '≤ 2% và ≤ 100 kg',
+          };
+        }
+        if (plannedKg < 10000) {
+          return {
+            tier: 1,
+            rangeLabel: '5,000 – 10,000 kg',
+            maxPct: 1.5,
+            maxKg: 150,
+            limitSummary: '≤ 1.5% và ≤ 150 kg',
+          };
+        }
+        if (plannedKg < 20000) {
+          return {
+            tier: 2,
+            rangeLabel: '10,000 – 20,000 kg',
+            maxPct: 1,
+            maxKg: 170,
+            limitSummary: '≤ 1% và ≤ 170 kg',
+          };
+        }
+        return {
+          tier: 3,
+          rangeLabel: '≥ 20,000 kg',
+          maxPct: null,
+          maxKg: 200,
+          limitSummary: 'N/A (%) • ≤ 200 kg',
+        };
+      }
+
+      /**
+       * Làm nổi bật dòng khung dung sai đang áp dụng trong bảng
+       * @param {number|null} tierIndex
+       */
+      function highlightTierRow(tierIndex) {
+        toleranceRows.forEach((row) => {
+          const idx = Number(row.getAttribute('data-tier'));
+          row.classList.remove('bg-sky-100', 'ring-2', 'ring-inset', 'ring-sky-500');
+          if (tierIndex !== null && idx === tierIndex) {
+            row.classList.add('bg-sky-100', 'ring-2', 'ring-inset', 'ring-sky-500');
+          }
+        });
+      }
+
+      /**
+       * Đưa khu vực kết quả về trạng thái chờ nhập liệu
+       * @param {string} [message]
+       */
+      function resetResult(message) {
+        currentResult = null;
+        saveRecordBtn.disabled = true;
+        highlightTierRow(null);
+
+        statusBanner.className = 'rounded-2xl p-4 sm:p-5 border-2 border-dashed border-slate-300 bg-slate-50 transition-all';
+        statusTitle.className = 'text-base sm:text-lg font-extrabold text-slate-700';
+        statusTitle.textContent = 'CHỜ NHẬP DỮ LIỆU';
+        statusDesc.className = 'text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed';
+        statusDesc.textContent =
+          message || 'Nhập số lượng bơm vào và số lượng bơm thực tế để hệ thống tính lệch % và kiểm tra điều kiện lập OSR.';
+
+        diffPctDisplay.textContent = '--';
+        diffKgDisplay.textContent = '--';
+        toleranceLimitDisplay.textContent = '--';
+        toleranceTierDisplay.textContent = 'Chưa xác định khung';
+      }
+
+      /**
+       * Tính toán độ lệch % và khối lượng, kiểm tra ngưỡng OSR
+       */
+      function runCalculation() {
+        try {
+          const rawPlanned = plannedInput.value.trim();
+          const rawActual = actualInput.value.trim();
+
+          if (rawPlanned === '' || rawActual === '') {
+            resetResult();
+            return;
+          }
+
+          const planned = Number(rawPlanned);
+          const actual = Number(rawActual);
+
+          if (!Number.isFinite(planned) || !Number.isFinite(actual) || planned < 0 || actual < 0) {
+            resetResult('Vui lòng nhập số lượng không âm hợp lệ.');
+            return;
+          }
+
+          if (planned === 0) {
+            resetResult('Số lượng bơm vào phải lớn hơn 0 để tính tỷ lệ lệch phần trăm.');
+            return;
+          }
+
+          const diffKg = actual - planned;
+          const absDiffKg = Math.abs(diffKg);
+          const signedPct = (diffKg / planned) * 100;
+          const absPct = Math.abs(signedPct);
+
+          const rule = resolveTolerance(planned);
+          highlightTierRow(rule.tier);
+
+          const overPct = rule.maxPct !== null && absPct > rule.maxPct;
+          const overKg = absDiffKg > rule.maxKg;
+          const needOsr = overPct || overKg;
+
+          let detailReason = '';
+          if (!needOsr) {
+            detailReason = `Chênh lệch ${formatNum(absPct, 2)}% (${formatNum(absDiffKg, 1)} kg) nằm trong dung sai của khung ${rule.rangeLabel}.`;
+          } else if (overPct && overKg) {
+            detailReason = `Vượt cả ngưỡng % (${formatNum(absPct, 2)}% > ${rule.maxPct}%) và ngưỡng kg (${formatNum(absDiffKg, 1)} kg > ${rule.maxKg} kg).`;
+          } else if (overPct) {
+            detailReason = `Vượt ngưỡng % (${formatNum(absPct, 2)}% > ${rule.maxPct}%), lệch kg là ${formatNum(absDiffKg, 1)} kg (trong giới hạn ≤ ${rule.maxKg} kg).`;
+          } else {
+            detailReason = `Vượt ngưỡng kg (${formatNum(absDiffKg, 1)} kg > ${rule.maxKg} kg)${rule.maxPct !== null ? `, lệch % là ${formatNum(absPct, 2)}% (trong giới hạn ≤ ${rule.maxPct}%)` : ' (khung ≥ 20,000 kg không áp dụng mốc %)'}.`;
+          }
+
+          if (needOsr) {
+            statusBanner.className = 'rounded-2xl p-4 sm:p-5 border-2 border-rose-500 bg-rose-50 transition-all';
+            statusTitle.className = 'text-base sm:text-lg font-extrabold text-rose-800';
+            statusTitle.textContent = 'CẦN LẬP OSR (NGOÀI NGƯỠNG DUNG SAI)';
+            statusDesc.className = 'text-xs sm:text-sm text-rose-700 font-medium mt-1 leading-relaxed';
+          } else {
+            statusBanner.className = 'rounded-2xl p-4 sm:p-5 border-2 border-emerald-500 bg-emerald-50 transition-all';
+            statusTitle.className = 'text-base sm:text-lg font-extrabold text-emerald-800';
+            statusTitle.textContent = 'TRONG NGƯỠNG CHO PHÉP (KHÔNG CẦN OSR)';
+            statusDesc.className = 'text-xs sm:text-sm text-emerald-800 font-medium mt-1 leading-relaxed';
+          }
+          statusDesc.textContent = detailReason;
+
+          diffPctDisplay.textContent = `${formatSigned(signedPct, 2)}%`;
+          diffKgDisplay.textContent = `${formatSigned(diffKg, 1)} kg`;
+          toleranceLimitDisplay.textContent = rule.limitSummary;
+          toleranceTierDisplay.textContent = `Khung: ${rule.rangeLabel}`;
+
+          currentResult = {
+            id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            timestamp: new Date().toLocaleString('vi-VN', {
+              day: '2-digit',
+              month: '2-digit',
+              year: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit',
+            }),
+            planned,
+            actual,
+            diffKg,
+            signedPct,
+            needOsr,
+            rangeLabel: rule.rangeLabel,
+            note: noteInput.value.trim(),
+          };
+
+          saveRecordBtn.disabled = false;
+        } catch (err) {
+          notify('Đã xảy ra lỗi khi tính toán.', 'error');
+        }
+      }
+
+      /**
+       * Đọc lịch sử từ LocalStorage
+       * @returns {Array}
+       */
+      function readHistory() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return [];
+          const parsed = JSON.parse(raw);
+          return Array.isArray(parsed) ? parsed : [];
+        } catch (err) {
+          return [];
+        }
+      }
+
+      /**
+       * Ghi lịch sử vào LocalStorage
+       * @param {Array} list
+       */
+      function writeHistory(list) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+        } catch (err) {
+          notify('Không thể lưu dữ liệu vào LocalStorage.', 'error');
+        }
+      }
+
+      /**
+       * Thoát ký tự đặc biệt khi chèn chuỗi vào HTML
+       * @param {string} str
+       * @returns {string}
+       */
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      /**
+       * Render danh sách lịch sử
+       */
+      function renderHistory() {
+        const list = readHistory();
+        historyCountBadge.textContent = String(list.length);
+
+        const isEmpty = list.length === 0;
+        openClearModalBtn.disabled = isEmpty;
+        openClearModalBtn.classList.toggle('opacity-40', isEmpty);
+        openClearModalBtn.classList.toggle('cursor-not-allowed', isEmpty);
+
+        exportCsvBtn.disabled = isEmpty;
+        exportCsvBtn.classList.toggle('opacity-40', isEmpty);
+        exportCsvBtn.classList.toggle('cursor-not-allowed', isEmpty);
+
+        if (isEmpty) {
+          historyContainer.innerHTML = `
+            <div class="text-center py-7 px-4 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 text-xs sm:text-sm text-slate-500">
+              Chưa có bản ghi nào. Nhập số liệu và bấm <strong>Lưu vào lịch sử</strong> để lưu lại.
+            </div>
+          `;
+          return;
+        }
+
+        historyContainer.innerHTML = list
+          .map((item) => {
+            const badgeStyle = item.needOsr
+              ? 'bg-rose-100 text-rose-800 border-rose-200'
+              : 'bg-emerald-100 text-emerald-800 border-emerald-200';
+            const badgeLabel = item.needOsr ? 'CẦN LẬP OSR' : 'HỢP LỆ';
+            const noteHtml = item.note
+              ? `<div class="text-xs text-slate-700 mt-1">Ghi chú: ${escapeHtml(item.note)}</div>`
+              : '';
+
+            return `
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/70">
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="px-2 py-0.5 rounded-md text-[11px] font-extrabold border ${badgeStyle}">${badgeLabel}</span>
+                    <span class="font-mono text-xs sm:text-sm font-bold text-slate-900">
+                      ${formatNum(item.planned, 0)} kg → ${formatNum(item.actual, 0)} kg
+                    </span>
+                    <span class="font-mono text-xs font-extrabold ${item.needOsr ? 'text-rose-700' : 'text-emerald-700'}">
+                      (${formatSigned(item.signedPct, 2)}% | ${formatSigned(item.diffKg, 1)} kg)
+                    </span>
+                  </div>
+                  <div class="text-[11px] text-slate-500 mt-1">
+                    ${escapeHtml(item.timestamp)} • Khung ${escapeHtml(item.rangeLabel)}
+                  </div>
+                  ${noteHtml}
+                </div>
+
+                <button
+                  type="button"
+                  data-id="${escapeHtml(item.id)}"
+                  class="delete-row-btn self-end sm:self-center px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-rose-700 hover:bg-rose-50 border border-slate-200 transition shrink-0 cursor-pointer"
+                >
+                  Xóa
+                </button>
+              </div>
+            `;
+          })
+          .join('');
+      }
+
+      /**
+       * Thoát giá trị ô theo chuẩn CSV (RFC 4180)
+       * @param {string|number} val
+       * @returns {string}
+       */
+      function csvCell(val) {
+        const str = String(val ?? '');
+        return `"${str.replace(/"/g, '""')}"`;
+      }
+
+      /**
+       * Xuất toàn bộ lịch sử ra file CSV (kèm BOM UTF-8 để mở chuẩn tiếng Việt trên Excel)
+       */
+      function exportToCsv() {
+        try {
+          const list = readHistory();
+          if (list.length === 0) {
+            notify('Không có lịch sử để xuất CSV.', 'info');
+            return;
+          }
+
+          const headers = [
+            'Thời gian',
+            'Khung dung sai',
+            'Số lượng bơm vào (kg)',
+            'Số lượng bơm thực tế (kg)',
+            'Lệch khối lượng (kg)',
+            'Lệch phần trăm (%)',
+            'Trạng thái OSR',
+            'Ghi chú',
+          ];
+
+          const lines = [
+            headers.map(csvCell).join(','),
+            ...list.map((item) =>
+              [
+                item.timestamp,
+                item.rangeLabel,
+                item.planned,
+                item.actual,
+                Number(item.diffKg.toFixed(2)),
+                Number(item.signedPct.toFixed(2)),
+                item.needOsr ? 'CẦN LẬP OSR' : 'HỢP LỆ',
+                item.note || '',
+              ]
+                .map(csvCell)
+                .join(',')
+            ),
+          ];
+
+          const bom = '\uFEFF';
+          const blob = new Blob([bom + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          const dateStamp = new Date().toISOString().slice(0, 10);
+          link.href = url;
+          link.download = `lich-su-osr-${dateStamp}.csv`;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          URL.revokeObjectURL(url);
+
+          notify('Đã xuất file CSV thành công.', 'success');
+        } catch (err) {
+          notify('Không thể xuất file CSV.', 'error');
+        }
+      }
+
+      // Lắng nghe sự kiện nhập liệu
+      plannedInput.addEventListener('input', runCalculation);
+      actualInput.addEventListener('input', runCalculation);
+      noteInput.addEventListener('input', () => {
+        if (currentResult) {
+          currentResult.note = noteInput.value.trim();
+        }
+      });
+
+      // Nút nhập lại toàn bộ ô
+      resetFormBtn.addEventListener('click', () => {
+        plannedInput.value = '';
+        actualInput.value = '';
+        noteInput.value = '';
+        resetResult();
+        plannedInput.focus();
+      });
+
+      // Nút lưu bản ghi hiện tại vào lịch sử
+      saveRecordBtn.addEventListener('click', () => {
+        if (!currentResult) return;
+        const recordToSave = {
+          ...currentResult,
+          id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          timestamp: new Date().toLocaleString('vi-VN', {
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+          }),
+          note: noteInput.value.trim(),
+        };
+        const list = readHistory();
+        list.unshift(recordToSave);
+        writeHistory(list);
+        renderHistory();
+        notify('Đã lưu vào lịch sử.', 'success');
+      });
+
+      // Xóa từng dòng lịch sử
+      historyContainer.addEventListener('click', (event) => {
+        const delBtn = event.target.closest('.delete-row-btn');
+        if (!delBtn) return;
+        const id = delBtn.getAttribute('data-id');
+        const nextList = readHistory().filter((item) => item.id !== id);
+        writeHistory(nextList);
+        renderHistory();
+        notify('Đã xóa bản ghi.', 'info');
+      });
+
+      // Mở modal xác nhận xóa hết
+      openClearModalBtn.addEventListener('click', () => {
+        if (readHistory().length === 0) return;
+        clearHistoryModal.classList.remove('hidden');
+        clearHistoryModal.classList.add('flex');
+      });
+
+      // Đóng modal xóa hết
+      cancelClearBtn.addEventListener('click', () => {
+        clearHistoryModal.classList.add('hidden');
+        clearHistoryModal.classList.remove('flex');
+      });
+
+      // Xác nhận xóa toàn bộ lịch sử
+      confirmClearBtn.addEventListener('click', () => {
+        writeHistory([]);
+        renderHistory();
+        clearHistoryModal.classList.add('hidden');
+        clearHistoryModal.classList.remove('flex');
+        notify('Đã xóa toàn bộ lịch sử.', 'info');
+      });
+
+      // Xuất file CSV
+      exportCsvBtn.addEventListener('click', exportToCsv);
+
+      // Khởi tạo trạng thái ban đầu
+      resetResult();
+      renderHistory();
+    })();
+  </script>
+</body>
+</html>
